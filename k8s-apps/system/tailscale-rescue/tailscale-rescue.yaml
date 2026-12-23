@@ -1,0 +1,74 @@
+# Break-glass subnet router: puts 192.168.99.0/24 on the tailnet so the nodes
+# can be reached over SSH when the normal VPN paths are down.
+# Userspace networking: no privileges, no hostNetwork, no clash with a host tailscaled.
+# Remove this directory (flux prunes it) and revoke the auth key once access is restored.
+---
+apiVersion: v1
+kind: Namespace
+metadata:
+  name: tailscale-rescue
+---
+apiVersion: v1
+kind: Secret
+metadata:
+  name: tailscale-auth
+  namespace: tailscale-rescue
+type: Opaque
+stringData:
+  # One-off, ephemeral, NOT pre-approved key. This repo is public: revoke it after use.
+  TS_AUTHKEY: "tskey-auth-kPvg7Ajtu611CNTRL-L3eseB5oNAD8qCqJSbyk9DXLopUhdZCYQ"
+---
+apiVersion: apps/v1
+kind: Deployment
+metadata:
+  name: tailscale-rescue
+  namespace: tailscale-rescue
+spec:
+  replicas: 1
+  strategy:
+    type: Recreate
+  selector:
+    matchLabels:
+      app: tailscale-rescue
+  template:
+    metadata:
+      labels:
+        app: tailscale-rescue
+    spec:
+      affinity:
+        nodeAffinity:
+          requiredDuringSchedulingIgnoredDuringExecution:
+            nodeSelectorTerms:
+              - matchExpressions:
+                  - key: location
+                    operator: NotIn
+                    values: ["cloud"]
+      containers:
+        - name: tailscale
+          image: ghcr.io/tailscale/tailscale:stable
+          env:
+            - name: TS_AUTHKEY
+              valueFrom:
+                secretKeyRef:
+                  name: tailscale-auth
+                  key: TS_AUTHKEY
+            - name: TS_HOSTNAME
+              value: k8s-rescue
+            - name: TS_ROUTES
+              value: 192.168.99.0/24
+            - name: TS_USERSPACE
+              value: "true"
+            - name: TS_KUBE_SECRET
+              value: ""
+            - name: TS_STATE_DIR
+              value: /var/lib/tailscale
+          volumeMounts:
+            - name: state
+              mountPath: /var/lib/tailscale
+          resources:
+            requests:
+              cpu: 10m
+              memory: 32Mi
+      volumes:
+        - name: state
+          emptyDir: {}
