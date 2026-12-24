@@ -21,7 +21,7 @@ spec:
       # -- image repository
       repository: ghcr.io/home-operations/sonarr
       # -- image tag
-      tag: 5.0.0.3119
+      tag: 5.0.0.3190
       # -- image pull policy
       pullPolicy: IfNotPresent
 
