@@ -1,0 +1,44 @@
+apiVersion: helm.toolkit.fluxcd.io/v2
+kind: HelmRelease
+metadata:
+  name: kured
+  namespace: kube-system
+spec:
+  chart:
+    spec:
+      # renovate: registryUrl=https://kubereboot.github.io/charts
+      # Chart 4.4.x ships kured 1.12.x, the release line built for Kubernetes 1.25.
+      # Hold newer chart bumps until k3s is upgraded past v1.25.
+      chart: kured
+      version: 4.4.2
+      sourceRef:
+        kind: HelmRepository
+        name: kubereboot
+        namespace: flux-system
+  interval: 15m
+  timeout: 5m
+  releaseName: kured
+  values:
+    configuration:
+      # unattended-upgrades on each node writes /var/run/reboot-required when a
+      # reboot is needed. kured checks for it hourly and reboots one node at a
+      # time (it holds a cluster-wide lock), so the 3-member etcd keeps quorum.
+      period: 1h
+      startTime: "2:00"
+      endTime: "5:00"
+      timeZone: America/Los_Angeles
+      # Longhorn's node-drain-policy (block-if-contains-last-replica) can hold a
+      # drain; give up after 30m instead of leaving the node cordoned forever.
+      drainTimeout: 30m
+      forceReboot: false
+      # Release the lock if a node never comes back, so other nodes are not
+      # blocked indefinitely.
+      lockTtl: 2h
+      annotateNodes: true
+    tolerations:
+      - key: node-role.kubernetes.io/control-plane
+        operator: Exists
+        effect: NoSchedule
+      - key: node-role.kubernetes.io/master
+        operator: Exists
+        effect: NoSchedule
