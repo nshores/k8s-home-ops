@@ -1,0 +1,68 @@
+---
+# k3s upgrade plans for rancher/system-upgrade-controller.
+#
+# SAFETY: both plans only target nodes labelled `k3s-upgrade=enabled`, and no
+# node has that label yet, so merging this changes nothing. The controller
+# drains each node it upgrades, even when the version is unchanged.
+#
+# Process for each minor version step (1.25 -> 1.26 -> ... one at a time):
+#   1. k3s etcd-snapshot save            (on any master)
+#   2. bump `version` in BOTH plans below and merge
+#   3. kubectl label node --all k3s-upgrade=enabled   (first time only)
+#   4. watch: kubectl -n system-upgrade get plans,jobs; kubectl get nodes
+#   5. wait for all nodes Ready + all Longhorn volumes healthy before the next step
+#
+# Masters upgrade one at a time (keeps etcd quorum); the agent waits for
+# the server plan to finish.
+apiVersion: upgrade.cattle.io/v1
+kind: Plan
+metadata:
+  name: k3s-server
+  namespace: system-upgrade
+spec:
+  version: v1.25.13+k3s1
+  concurrency: 1
+  serviceAccountName: system-upgrade
+  nodeSelector:
+    matchExpressions:
+      - { key: k3s-upgrade, operator: In, values: ["enabled"] }
+      - { key: node-role.kubernetes.io/control-plane, operator: In, values: ["true"] }
+  tolerations:
+    - { key: CriticalAddonsOnly, operator: Exists }
+    - { key: node-role.kubernetes.io/control-plane, operator: Exists, effect: NoSchedule }
+    - { key: node-role.kubernetes.io/master, operator: Exists, effect: NoSchedule }
+  cordon: true
+  drain:
+    force: true
+    ignoreDaemonSets: true
+    deleteEmptydirData: true
+    # Don't block forever on pods stuck Terminating (see the 2026-12-24
+    # kured incident with longhorn csi-provisioner).
+    skipWaitForDeleteTimeout: 60
+  upgrade:
+    image: rancher/k3s-upgrade
+---
+apiVersion: upgrade.cattle.io/v1
+kind: Plan
+metadata:
+  name: k3s-agent
+  namespace: system-upgrade
+spec:
+  version: v1.25.13+k3s1
+  concurrency: 1
+  serviceAccountName: system-upgrade
+  nodeSelector:
+    matchExpressions:
+      - { key: k3s-upgrade, operator: In, values: ["enabled"] }
+      - { key: node-role.kubernetes.io/control-plane, operator: DoesNotExist }
+  prepare:
+    image: rancher/k3s-upgrade
+    args: ["prepare", "k3s-server"]
+  cordon: true
+  drain:
+    force: true
+    ignoreDaemonSets: true
+    deleteEmptydirData: true
+    skipWaitForDeleteTimeout: 60
+  upgrade:
+    image: rancher/k3s-upgrade
