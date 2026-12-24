@@ -1,0 +1,19 @@
+---
+# Daily Longhorn backup of every volume in the "default" recurring-job group
+# (all volumes are in it) to the backup target configured in Longhorn
+# settings. Runs at 01:00 node time, after the midnight snapshot job and
+# before kured's 02:00-05:00 reboot window.
+apiVersion: longhorn.io/v1beta2
+kind: RecurringJob
+metadata:
+  name: daily-backup
+  namespace: longhorn
+spec:
+  name: daily-backup
+  task: backup
+  cron: "0 1 * * *"
+  retain: 7
+  concurrency: 2
+  groups:
+    - default
+  labels: {}
