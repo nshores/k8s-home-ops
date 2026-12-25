@@ -37,7 +37,19 @@ scene: !include scenes.yaml
 
 # Enables the frontend
 frontend:
+  extra_module_url:
+    - /local/rice/rice-house.js?v=4
   themes: !include_dir_merge_named themes
+
+# The dashboard and bundled model live on the persistent config volume.
+lovelace:
+  dashboards:
+    rice-house:
+      mode: yaml
+      title: Rice House
+      icon: mdi:home-variant
+      show_in_sidebar: true
+      filename: rice-house.yaml
 
 # Enables configuration UI
 config:
