@@ -1,0 +1,8 @@
+title: Rice House
+views:
+  - title: House
+    path: house
+    type: panel
+    cards:
+      - type: custom:rice-house
+@@bindings@@

@@ -1,0 +1,490 @@
+class RiceHouse extends HTMLElement{
+ constructor(){super();this.attachShadow({mode:'open'})}
+ setConfig(cfg){this.cfg=cfg;this.refresh?.(true)}
+ set hass(h){this.h=h;this.refresh?.()}
+ getCardSize(){return 12}
+ connectedCallback(){
+ if(this.ob){this.ob.observe(this.cv);this.startWatch?.();this.startScene?.();this.refresh?.(true);return}
+ const root=this.shadowRoot;root.innerHTML=`<style>@@style.css@@</style>
+@@layout.html@@
+`
+ const q=s=>root.querySelector(s),id=s=>q('#'+s),panel=id('panel'),focus=id('focus'),demo=this.hasAttribute('preview')
+ let rooms=[@@rooms@@]
+ let sim={},map={},local={},show=true,selected=-1,active=-1,last='',pending=new Set()
+ const add=(el,tag,text,click)=>{let b=document.createElement(tag);b.textContent=text;el.append(b);if(click)b.onclick=click;return b}
+rooms.forEach((r,i)=>add(focus,"option",r[1]).value=i)
+ const items=@@items@@.map(([key,name,r,x,y,z,type,entity],i)=>({key,name,r,x,y,z,type,entity,i}))
+ const icons={
+ light:'M9 17c0-4-4-4-4-9a7 7 0 0114 0c0 5-4 5-4 9zM10 20h4m-3 2h2',
+ fan:'M12 10C6 2 15 0 17 4Q19 8 13 11M14 12C24 7 24 18 19 19Q14 20 13 14M11 14C11 25 1 20 3 15Q4 11 10 12M10 12a2 2 0 1 0 4 0a2 2 0 1 0-4 0',
+ tv:'M2 9V4H22V20H14M2 12a9 9 0 019 9M2 16a5 5 0 015 5M2 20h1v1H2z',
+ lock:'M5 10h14v11H5zM8 10V7a4 4 0 018 0v3M12 14v3',
+ gate:'M2 21V8l10-5 10 5v13M6 21V10h12v11M6 14h12M6 18h12',
+ camera:'M3 6h12v12H3zM15 10l6-4v12l-6-4',
+ music:'M9 18V5l11-2v13M9 18a3 3 0 1 1-3-3h3M20 16a3 3 0 1 1-3-3h3',
+ bell:'M4 17h16l-2-4V9a6 6 0 00-12 0v4zM10 20q2 3 4 0M12 2v1',
+ nest:'M12 2a10 10 0 1 0 .1 0M10 14V7a2 2 0 014 0v7a3 3 0 1 1-4 0'
+ }
+ let devices={},current=null
+ const get=d=>demo?sim[d.key]:this.h?.states[devices[d.key]]
+ let gateUntil=0
+ const sensor=()=>this.h?.states[this.cfg?.garage_sensor||'@@contact@@']?.state
+ const status=d=>{
+ if(!demo&&this.h?.connected===false)return 'offline'
+ const raw=get(d)?.state||'unavailable'
+ return raw}
+ let frontDemo=false
+ const frontState=()=>{
+ if(demo)return frontDemo?'open':'closed'
+ const state=status(items.find(d=>d.key==='lock'))
+ return state==='unlocked'?'open':state==='locked'?'closed':'unknown'
+ }
+ const safeGate=()=>demo||status(items.find(d=>d.key==='gate'))===({on:'open',off:'closed'}[sensor()]||'blocked')
+ let raf=0
+ const doors=[{duration:960},{duration:2350}]
+ const moveDoors=()=>{
+ let now=performance.now()
+ const gate=status(items.find(d=>d.key==='gate'))
+ ;[frontState(),gate].forEach((s,i)=>{
+ let d=doors[i],target=s==='open'?1:0
+ if(s!=='closed'&&s!=='open'){
+ d.known=false;d.pos??=0;d.moving=false;return
+ }
+ if(!d.known){d.pos=d.target=target;d.known=true;d.moving=false;return}
+ if(d.target!==target){d.start=now;d.from=d.pos;d.target=target;d.moving=true}
+ })
+ if(!raf&&doors.some(d=>d.moving))raf=requestAnimationFrame(animate)
+ }
+ function animate(now){
+ raf=0
+ for(let d of doors)if(d.moving){
+ let t=Math.min(1,Math.max(0,(now-d.start)/d.duration))
+ d.pos=d.from+(d.target-d.from)*t*t*(3-2*t)
+ if(t>=1)d.moving=false
+ }
+ draw()
+ if(doors.some(d=>d.moving))raf=requestAnimationFrame(animate)
+ }
+ const waiting=()=>Date.now()<gateUntil
+ const available=d=>!['unknown','unavailable','offline'].includes(status(d))
+ const on=d=>['on','playing','paused','buffering','open','unlocked'].includes(status(d))
+ const info=e=>this.dispatchEvent(new CustomEvent('hass-more-info',{detail:{entityId:e},bubbles:true,composed:true}))
+ const icon=d=>'<svg width="19" height="19" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.8" stroke-linejoin="round" stroke-linecap="round"><path d="'+icons[d.type]+'"/></svg>'
+ for(let d of items){
+ sim[d.key]={state:({lock:'locked',gate:'closed',tv:'playing',music:'idle',camera:'idle',bell:'idle',nest:'heat'})[d.type]||(['arc_2','master_light','office_light'].includes(d.key)?'off':'on'),attributes:{percentage:66,percentage_step:33.333,brightness:215,current_temperature:71,supported_color_modes:['brightness']}}
+ const b=d.pin=add(id('pins'),'button','');b.id=d.key;b.innerHTML=icon(d)
+ d.tag=add(b,'span',d.name)
+ let timer,held=false
+ b.onpointerdown=()=>{held=false;timer=setTimeout(()=>{held=true;openDevice(d)},540)}
+ b.onpointerup=b.onpointercancel=b.onpointerleave=()=>clearTimeout(timer)
+ b.oncontextmenu=e=>{e.preventDefault();held=true;openDevice(d)}
+ b.onclick=()=>{if(held){held=false;return}
+ if(d.type==='light'&&available(d))send(d,on(d)?'turn_off':'turn_on')
+ else if(!demo&&['tv','nest','music'].includes(d.type)&&available(d))info(devices[d.key])
+ else if(current===d)closePanel();else openDevice(d)}
+ }
+ const send=async(d,service,data={})=>{
+ const entity=devices[d.key],domain=entity.split('.')[0]
+ if(!available(d)||pending.has(entity)||d.key==='gate'&&waiting())return
+ const safety={unlock:'locked',lock:'unlocked',open_cover:'closed',close_cover:'open'}
+ if(service in safety){
+ if(status(d)!==safety[service]||d.key==="gate"&&!safeGate())return
+ if(!confirm((demo?'Preview only · ':'')+({lock:'Lock front door?',unlock:'Unlock front door?',open_cover:'Open garage door? Check that the path is clear.',close_cover:'Close garage door? Check that the path is clear.'})[service]))return
+ if(status(d)!==safety[service]||d.key==="gate"&&!safeGate())return
+ }
+ if(demo){
+ let st=sim[d.key];st.state=({lock:'locked',unlock:'unlocked',open_cover:'open',close_cover:'closed',turn_off:'off',media_play:'playing',media_pause:'paused'})[service]||'on';Object.assign(st.attributes,data);this.refresh(true);return
+ }
+ if(d.key==='gate'){
+ gateUntil=Date.now()+30000
+ if(current===d)openDevice(d)
+ setTimeout(()=>{if(current===d)openDevice(d)},30100)
+ }
+ pending.add(entity);id('err').textContent=''
+ try{await this.h.callService(domain,service,{...data,entity_id:entity})}
+ catch(e){id('err').textContent=e.message||'Command failed. Check Home Assistant.'}
+ finally{pending.delete(entity)}
+ }
+ function closePanel(){current=null;panel.hidden=true;panel.replaceChildren()}
+ const title=name=>{panel.hidden=false;panel.replaceChildren();let t=add(panel,'div','');t.className='line';add(t,'strong',name).style.marginRight='auto';add(t,'button','×',closePanel).ariaLabel='Close'}
+ function camera(d){
+ const img=add(panel,'img','');img.alt='Camera snapshot';img.style='width:100%;border-radius:12px;margin:10px 0;display:block'
+ if(demo){img.src='data:image/svg+xml,'+encodeURIComponent('<svg xmlns="http://www.w3.org/2000/svg" viewBox="0 0 320 174"><rect width="320" height="174" fill="#7194a4"/><path d="M0 100H320V174H0Z" fill="#66705a"/><path fill="#b29f85" d="M110 100H188L282 174H47Z"/><path fill="#eddac0" d="M56 105V51L105 23L155 51V105ZM202 105V45H310V105Z"/><path d="M43 57L105 20L166 57M194 44H320" fill="none" stroke="#303a40" stroke-width="9"/><path d="M94 105V70H119V105M213 99V60H294V99" fill="#465362"/><circle cx="36" cy="66" r="35" fill="#415d49"/><rect y="144" width="320" height="30" fill="#101720"/><text x="14" y="164" fill="white" font-family="sans-serif" font-size="12">Illustration · no camera connected</text></svg>');return}
+ const update=()=>{let url=get(d)?.attributes.entity_picture
+ if(!url){img.hidden=true;return}
+ let path=new URL(url,location.href);if(path.origin!==location.origin)return
+ path.searchParams.set('t',Date.now());img.src=path.href}
+ img.onerror=()=>{img.alt='Snapshot unavailable. Open camera in HA.'}
+ update();add(panel,'button','Refresh picture',update)
+ }
+ const openDevice=d=>{
+ current=d;title(d.name)
+ const e=devices[d.key],s=status(d),a=get(d)?.attributes||{}
+ add(panel,'div',d.type==='gate'&&!available(d)?'Position unknown · unavailable':s).className='state'
+ if(['bell','camera'].includes(d.type))camera(d)
+ if(d.type==='gate')add(panel,'button','Check garage camera',()=>openDevice(items.find(x=>x.key==='garage')))
+ let row=add(panel,'div','');row.className='line'
+ const cmd=(label,svc,data,enabled=true)=>{let b=add(row,'button',label,()=>send(d,svc,data));b.disabled=!available(d)||!enabled;return b}
+ if(d.type==='lock'){
+ add(panel,'p','Front door · '+frontState())
+ if(demo)add(panel,'button',frontDemo?'Close door':'Open door',()=>{frontDemo=!frontDemo;this.refresh(true)})
+ else add(panel,'small','Inferred from lock. An unlocked door may still be shut.')
+ cmd('Lock','lock',{},s==='unlocked');cmd('Unlock','unlock',{},s==='locked')}
+ if(d.type==='gate'){
+ if(waiting())add(panel,'p','Command sent · check camera. Controls paused for 30 seconds.')
+ cmd('Open','open_cover',{},safeGate()&&!waiting()&&s==='closed');cmd('Close','close_cover',{},safeGate()&&!waiting()&&s==='open')
+ if(!demo)add(panel,'p',safeGate()?'Check the camera before operating.':'Controls paused until the contact confirms the cover state.')
+ }
+ if(d.type==='light'||d.type==='fan')cmd(on(d)?'Turn off':'Turn on',on(d)?'turn_off':'turn_on')
+ if(d.type==='fan'){
+ add(panel,'div','Speed · '+(a.percentage??'—')+'%')
+ row=add(panel,'div','');row.className='line'
+ let n=Math.min(10,Math.max(1,Math.round(100/(a.percentage_step||33.33))))
+ for(let i=1;i<=n;i++){let pct=Math.round(i*100/n);let btn=cmd(pct+'%','set_percentage',{percentage:pct});if(on(d)&&Math.abs(a.percentage-pct)<2)btn.className='sel'}
+ let lamp=items.find(x=>x.key===d.key.replace('_fan','_light'))
+ let b=add(panel,'button','Fan light · '+status(lamp),()=>send(lamp,on(lamp)?'turn_off':'turn_on'));b.disabled=!available(lamp)
+ }
+ if(d.type==='light'&&e.startsWith('light.')&&a.supported_color_modes?.some(x=>!['onoff','unknown'].includes(x))){
+ let b=add(panel,'input','');b.type='range';b.min=1;b.max=255;b.value=a.brightness||180;b.ariaLabel='Brightness';b.disabled=!available(d);b.onchange=()=>send(d,'turn_on',{brightness:+b.value})}
+ if(demo&&['tv','music'].includes(d.type))cmd(s==='playing'?'Pause':'Play',s==='playing'?'media_pause':'media_play')
+ if(d.type==='nest')add(panel,'p','Hallway · '+(a.current_temperature??'—')+'°')
+ if(!demo){add(panel,'p',e).style.overflowWrap='anywhere';if(get(d)&&d.type!=="gate"&&d.type!=="lock")add(panel,'button','Open in Home Assistant',()=>info(e))}
+ else add(panel,'p','Preview only · no commands leave this page.')
+ }
+ const listDevices=()=>{
+ current='all';title('Devices')
+ for(let i of [2,3,1,0,8,5,10,9]){
+ add(panel,'h4',rooms[i][1]);for(let d of items.filter(d=>d.r===i)){
+ const el=add(panel,'button',d.name+' · '+status(d),()=>openDevice(d));el.className='listrow'+(on(d)?' sel':'')
+ }}
+ for(let [room,es] of Object.entries(this.cfg?.extra||{}))if(!demo){add(panel,'h4',room);for(let e of es)add(panel,'button',e,()=>info(e))}
+ }
+let parts=@@parts@@, data=new Float32Array(Uint8Array.from(atob("@@mesh@@"),c=>c.charCodeAt(0)).buffer),canvas=q('canvas'),gl=canvas.getContext('webgl',{antialias:true});if(!gl){id('err').textContent='WebGL unavailable';return}let p=gl.createProgram()
+function shader(t,s){let h=gl.createShader(t);gl.shaderSource(h,s);gl.compileShader(h);if(!gl.getShaderParameter(h,gl.COMPILE_STATUS))throw Error(gl.getShaderInfoLog(h));gl.attachShader(p,h)}
+shader(gl.VERTEX_SHADER,`uniform vec3 motion;uniform vec2 spin;uniform float rotor;varying vec3 surface;attribute vec3 pos,n,col;uniform vec3 center,rt,up,eye;uniform vec2 sc;uniform float lift,shrink;varying vec3 c,vp;
+void main(){vec3 a=pos/.0254;vec3 norm=n;
+ if(motion.x>0.){
+ float r=motion.x;
+ mat2 rot=mat2(cos(r),-sin(r),sin(r),cos(r));
+ vec2 hinge=vec2(50.5,-41.);
+ a.xz=hinge+rot*(a.xz-hinge);norm.xz=rot*norm.xz;
+ }
+ if(motion.y>0.){
+ float u=motion.y+motion.z;
+ float r=clamp((u-56.)/9.,0.,1.57079633);
+ mat2 rot=mat2(cos(r),sin(r),-sin(r),cos(r));
+ a.yz=rot*(a.yz-vec2(motion.y,-394.))+vec2(min(u,56.)+9.*sin(r),-394.+9.*(1.-cos(r))+max(0.,u-70.13716694));
+ norm.yz=rot*norm.yz;
+ }
+ if(rotor>.5){
+ bool office=a.z< -200.;
+ vec2 hub=office?vec2(181.,-352.):vec2(175.,-73.);
+ float angle=office?spin.y:spin.x;
+ mat2 turn=mat2(cos(angle),sin(angle),-sin(angle),cos(angle));
+ a.xz=turn*(a.xz-hub)+hub;norm.xz=turn*norm.xz;
+ }
+ surface=norm;
+ vp=a;vec3 v=a-center;gl_Position=vec4(dot(v,rt)*sc.x,dot(v,up)*sc.y,-dot(v,eye)/1600.,1.);float l=.66+.30*max(0.,dot(norm,normalize(vec3(-.35,.83,.45))))+.09*max(0.,dot(norm,normalize(vec3(.63,.36,-.50))));c=pow(col,vec3(.4545))*l;}`)
+shader(gl.FRAGMENT_SHADER,`precision highp float;varying vec3 c,vp;
+varying vec3 surface;uniform vec3 atmosphere;uniform float glass;uniform float upper;
+ uniform float stair;uniform float tvOn;uniform float night;uniform vec4 lamps[11];uniform vec3 colors[11];
+void main(){
+ vec3 light=mix(vec3(.87,.89,.92),vec3(.39,.45,.56),night);
+ float gold=atmosphere.x;
+ light=mix(light,vec3(1.22,.83,.55),gold*.64)*(1.-atmosphere.y*.23);
+ float windowBand=exp(-abs(vp.z+39.)*.029)+exp(-abs(vp.z+419.)*.034);
+ float slats=smoothstep(.18,.25,fract((vp.x+vp.z*.32+vp.y*.25)/42.));
+ light+=windowBand*slats*mix(vec3(.19,.15,.08),vec3(.08,.14,.28),night);
+ float floorMask=max(surface.y,0.)*(1.-smoothstep(1.,6.,abs(vp.y)));
+ vec2 shadowCenter=upper>.5?vec2(190.,-75.):vec2(55.,-307.);
+ float shade=1.-smoothstep(.68,1.17,length((vp.xz-shadowCenter)/(upper>.5?vec2(52.,47.):vec2(45.,102.))));
+ light*=1.-.33*shade*floorMask;
+ light*=1.-.21*(1.-smoothstep(.0,11.,abs(vp.y)))*(1.-abs(surface.y));
+ for(int i=0;i<11;i++){
+ vec4 l=lamps[i];if(l.z>.001){
+ float d=length((l.xy-vp.xz)/l.w);
+ float glow=1.-smoothstep(.12,1.18,d);
+ light+=l.z*glow*(colors[i]+.13)*(.31+.62*night);
+ light+=floorMask*l.z*glow*glow*colors[i]*.26;
+ }}
+ vec2 uv=vp.x>200.?vec2((vp.z+140.)/64.,(vp.y-31.)/36.):vec2((vp.z+79.8)/41.6,(vp.y-34.3)/23.4);
+ vec3 sky=mix(vec3(.96,.47,.24),vec3(.09,.28,.59),smoothstep(.25,1.,uv.y));
+ sky+=vec3(.6,.53,.27)*(1.-smoothstep(.09,.103,length((uv-vec2(.7,.48))*vec2(1.78,1.))));
+ if(uv.y<.27+.14*sin(uv.x*7.)+.05*sin(uv.x*17.))sky=vec3(.18,.28,.42);
+ if(uv.y<.15-.08*sin(uv.x*8.))sky=vec3(.055,.13,.22);
+ vec3 reflected=mix(vec3(.58,.83,.95),vec3(.19,.39,.65),night)+vec3(.36,.11,0.)*gold;
+ float gloss=glass*(.22+.17*sin(.04*vp.x+vp.y*.054+atmosphere.z));
+ gl_FragColor=vec4(mix(c*light+gloss*reflected,sky*1.24,tvOn)+stair*vec3(.5,.31,.09),1.);
+}`)
+gl.linkProgram(p);gl.useProgram(p);gl.enable(gl.DEPTH_TEST);gl.bindBuffer(gl.ARRAY_BUFFER,gl.createBuffer());gl.bufferData(gl.ARRAY_BUFFER,data,gl.STATIC_DRAW)
+;['pos','n','col'].forEach((s,i)=>{let a=gl.getAttribLocation(p,s);gl.enableVertexAttribArray(a);gl.vertexAttribPointer(a,3,gl.FLOAT,false,36,i*12)})
+const uniforms=new Map();let u=s=>{if(!uniforms.has(s))uniforms.set(s,gl.getUniformLocation(p,s));return uniforms.get(s)}
+ let mode=2,A,E,zoom,center,rt,up,k,dx
+ const init=m=>{transition=null;mode=m;active=-1;A=-.2;E=1.07;zoom=1;center=m===2?[278,15,-211]:[121,16,-210];focus.value='';closePanel();draw()}
+ const zoomRoom=i=>fly(i)
+ focus.onchange=()=>focus.value===''?init(mode):zoomRoom(+focus.value)
+ let buttons=[...root.querySelectorAll('nav button')]
+ buttons.forEach((b,i)=>b.onclick=()=>init(i))
+ id('details').onclick=listDevices
+ id('top').onclick=()=>{A=0;E=Math.PI/2;draw()}
+ id('markers').onclick=()=>{show=!show;id('markers').textContent=show?'Hide pins':'Show pins';draw()}
+ id('reset').onclick=()=>init(mode)
+ const watches=demo?[]:['door','garage'].map((key,i)=>{
+ const d=items.find(x=>x.key===key)
+ const el=add(id('pins'),'button','',()=>info(devices[key]))
+ el.className='watch'
+ const img=add(el,'img',''),label=add(el,'b','')
+ img.alt='Waiting for camera';img.draggable=false
+ img.onerror=()=>{img.alt='Camera unavailable'}
+ return {d,el,img,label,i}
+ })
+ const main=q('main'),stage=q('section'),rain=id('rain')
+ const reduced=matchMedia('(prefers-reduced-motion: reduce)')
+ const read=(key,fallback)=>{try{return localStorage.getItem('rice-house.'+key)??fallback}catch{return fallback}}
+ const save=(key,value)=>{try{localStorage.setItem('rice-house.'+key,value)}catch{}}
+ const state=e=>this.h?.states?.[e]
+ const byKey=Object.fromEntries(items.map(d=>[d.key,d]))
+ const device=k=>byKey[k]
+ const clamp=x=>Math.min(1,Math.max(0,x))
+ const cameraButton=id('cameras')
+ let cameraMode=read('cameraMode',read('hideCameras','0')==='1'?'off':'auto')
+ let tablet=read('tablet','0')==='1',cinema=false,idle=false,lastTouch=Date.now(),returnAt=0
+ let lighting='auto',dark=0,gold=0,cloud=0,weather,transition=null
+ let fanAngles=[0,0],lastFrame=0,loop,watchKey='',previous={},initialized=false
+ const events=[@@events@@]
+ for(let i=0;i<84;i++){
+ const drop=add(rain,'i','');drop.style.cssText='left:'+Math.random()*100+'%;animation-delay:-'+Math.random()*2+'s;animation-duration:'+(0.8+Math.random()*.65)+'s;opacity:'+(0.2+Math.random()*.65)
+ }
+ const updateSky=()=>{
+ weather=state('@@weather@@')||Object.values(this.h?.states||{}).find(v=>v.entity_id?.startsWith('weather.'))
+ const sun=state('sun.sun'),elevation=sun?.attributes?.elevation
+ const hour=new Date().getHours()
+ const alt=Number.isFinite(elevation)?elevation:(sun?sun.state==='above_horizon':hour>=7&&hour<19)?30:-20
+ dark=lighting==='night'?1:lighting==='day'?0:clamp((8-alt)/16)
+ gold=lighting==='auto'?clamp(1-Math.abs(alt-3)/10):0
+ const wet=['rainy','pouring','lightning-rainy','snowy-rainy'].includes(weather?.state)
+ cloud=wet?.72:['cloudy','fog','lightning'].includes(weather?.state)?.45:0
+ rain.hidden=!wet||reduced.matches||document.hidden
+ const sky=[98,147,166].map((v,i)=>Math.round(v*(1-.65*dark-.3*cloud)+[92,26,-24][i]*gold))
+ stage.style.setProperty('--sky','rgb('+sky.join(',')+')')
+ const temp=weather?.attributes?.temperature,unit=weather?.attributes?.temperature_unit||this.h?.config?.unit_system?.temperature||'°'
+ const human=s=>s?.replace(/-/g,' ').replace(/^./,x=>x.toUpperCase())
+ const count=items.filter(d=>d.type==='light'&&on(d)).length
+ id('status').textContent=[demo?'Preview':this.h?.connected===false?'Offline':'',temp!=null?Math.round(temp)+unit:'',human(weather?.state),count+' light'+(count===1?'':'s')+' on','Entry '+status(device('lock')),'Garage '+status(device('gate'))].filter(Boolean).join('  ·  ')
+ }
+ const shouldShow=i=>!cinema&&(cameraMode==='on'||cameraMode==='auto'&&events[i].until>Date.now())
+ const syncWatch=()=>{
+ const key=watches.map(v=>Number(shouldShow(v.i))).join('')
+ if(key===watchKey)return
+ watchKey=key
+ for(const v of watches){v.el.hidden=!shouldShow(v.i);if(v.el.hidden)v.img.removeAttribute('src')}
+ this.startWatch()
+ }
+ cameraButton.hidden=demo;cameraButton.value=cameraMode
+ cameraButton.onchange=()=>{cameraMode=cameraButton.value;save('cameraMode',cameraMode);syncWatch();draw()}
+ const snapshots=()=>{
+ if(document.hidden||!this.isConnected)return
+ for(const {d,img,i} of watches){
+ if(!shouldShow(i))continue
+ const url=get(d)?.attributes?.entity_picture
+ if(!url||!available(d)){img.removeAttribute('src');img.alt='Camera unavailable';continue}
+ img.hidden=false
+ const path=new URL(url,location.href)
+ if(path.origin!==location.origin||!img.complete)continue
+ path.searchParams.set('t',Date.now());img.src=path.href
+ }}
+ this.stopWatch=()=>{clearInterval(this.timer);document.removeEventListener('visibilitychange',snapshots)}
+ this.startWatch=()=>{
+ this.stopWatch()
+ if(!this.isConnected||!watches.some(v=>shouldShow(v.i)))return
+ snapshots();this.timer=setInterval(snapshots,5000)
+ document.addEventListener('visibilitychange',snapshots)
+ }
+ const view=()=>({A,E,center:[...center],zoom,active,mode})
+ const fly=i=>{
+ const before=view(),[, ,f,x,z]=rooms[i]
+ closePanel();mode=f;active=i;focus.value=String(i)
+ const target={A:i===8?.78:i===2?-.78:i===0?.28:-.52,E:i===8?.68:i===2?.66:i===0?.76:.94,center:[x,17,z],zoom:1}
+ if(before.mode===2)before.center[0]-=315*f
+ if(before.mode!==f&&before.mode!==2)before.center=[121,16,-210]
+ const sizes=[277,215,249,160,183,212,176,171,216,141,155]
+ before.zoom=before.zoom*sizes[i]/(before.active>=0?sizes[before.active]:before.mode===2?625:460)
+ A=before.A;E=before.E;zoom=before.zoom;center=before.center
+ transition={before,target,start:performance.now()}
+ stepView(reduced.matches?performance.now()+900:performance.now());draw()
+ }
+ function stepView(now){
+ if(!transition)return
+ const {before:b,target:t,start}=transition
+ const f=clamp((now-start)/800),p=f*f*(3-2*f)
+ A=b.A+Math.atan2(Math.sin(t.A-b.A),Math.cos(t.A-b.A))*p
+ E=b.E+(t.E-b.E)*p;zoom=b.zoom+(1-b.zoom)*p
+ center=b.center.map((v,i)=>v+(t.center[i]-v)*p)
+ if(f===1)transition=null
+ }
+ const activity=()=>{
+ if(!this.h?.connected){initialized=false;return}
+ let target=-1,priority=0
+ const now=Date.now()
+ for(const e of events){
+ const person=e.person&&state(e.person)?.state==='on'
+ e.moving=person||e.motion.some(k=>state(k)?.state==='on')
+ if(person&&(!initialized||!previous[e.person])){
+ const since=Date.parse(state(e.person)?.last_changed)
+ e.until=initialized?now+30000:Number.isFinite(since)?since+30000:0
+ if(initialized){target=e.room;priority=3}
+ }
+ if(e.person)previous[e.person]=person
+ if(initialized&&e.moving&&!e.was&&priority<2){target=e.room;priority=2}
+ e.was=e.moving
+ }
+ for(const d of items){
+ const s=status(d)
+ if(initialized&&!priority&&['light','fan','tv','gate','lock'].includes(d.type)&&['off','idle','closed','locked'].includes(previous[d.key])&&on(d)){target=d.r;priority=1}
+ previous[d.key]=s
+ }
+ initialized=true
+ if(idle&&target>=0&&!cinema){fly(target);returnAt=now+18000;id('activity').textContent=rooms[target][1]+' · Activity'}
+ }
+ const wake=()=>{
+ lastTouch=Date.now();transition=null
+ if(idle||cinema){
+ idle=cinema=false;main.classList.remove('idle','cinema')
+ returnAt=0;id('activity').textContent='';syncWatch();draw()
+ }
+ }
+ main.addEventListener('pointerdown',wake,true)
+ main.addEventListener('wheel',wake,{capture:true,passive:true})
+ main.addEventListener('keydown',wake,true)
+ main.addEventListener('focusin',()=>{if(idle)wake()})
+ id('cinema').onclick=()=>{closePanel();cinema=true;main.classList.add('cinema');main.focus({preventScroll:true});syncWatch();draw()}
+ id('tablet').setAttribute('aria-pressed',String(tablet))
+ id('tablet').onclick=()=>{tablet=!tablet;save('tablet',tablet?'1':'0');id('tablet').setAttribute('aria-pressed',String(tablet));lastTouch=tablet?Date.now()-60000:Date.now()}
+ id('day').onclick=()=>{lighting=({auto:'day',day:'night',night:'auto'})[lighting];id('day').textContent='Light: '+lighting;updateSky();draw()}
+ const tick=()=>{
+ if(!this.isConnected||document.hidden||!devices.door)return
+ const now=performance.now(),dt=Math.min(.12,(now-lastFrame)/1000);lastFrame=now
+ let redraw=false
+ if(tablet&&!idle&&!cinema&&!current&&!pts.size&&Date.now()-lastTouch>=60000){
+ idle=true;main.classList.add('idle');init(2);E=.88;redraw=true
+ }
+ if(idle&&returnAt&&Date.now()>returnAt){returnAt=0;id('activity').textContent='';init(2);E=.88;redraw=true}
+ if(transition){stepView(now);redraw=true}
+ else if((idle&&!returnAt||cinema)&&!reduced.matches&&!pts.size){A+=dt*.052;redraw=true}
+ if(mode!==0&&!reduced.matches)for(const [i,key] of ['master_fan','office_fan'].entries()){
+ const d=device(key)
+ if(on(d)){fanAngles[i]=(fanAngles[i]+dt*6.28*clamp((get(d)?.attributes?.percentage??50)/100))%6.283185;redraw=true}
+ }
+ const old=watchKey;if(cameraMode==='auto'&&watchKey.includes('1'))syncWatch()
+ if(redraw||old!==watchKey)draw()
+ }
+ const visible=()=>{lastFrame=performance.now();updateSky();if(!document.hidden){tick();draw()}}
+ this.startScene=()=>{clearInterval(loop);loop=setInterval(tick,42);document.addEventListener('visibilitychange',visible)}
+ this.stopScene=()=>{clearInterval(loop);document.removeEventListener('visibilitychange',visible)}
+ function draw(){
+ if(!devices.door)return
+ let w=canvas.clientWidth,h=canvas.clientHeight;if(!w||!h)return
+ let d=Math.min(tablet?1.35:2,devicePixelRatio);if(canvas.width!==Math.round(w*d)||canvas.height!==Math.round(h*d)){canvas.width=Math.round(w*d);canvas.height=Math.round(h*d)}
+ gl.viewport(0,0,canvas.width,canvas.height);gl.clear(gl.COLOR_BUFFER_BIT|gl.DEPTH_BUFFER_BIT)
+ buttons.forEach((b,i)=>b.classList.toggle('sel',mode===i))
+ let {sin:s,cos:c}=Math;rt=[c(A),0,-s(A)];up=[-s(A)*s(E),c(E),-c(A)*s(E)]
+ let span=mode===2?605:285
+ k=zoom*(active>=0?Math.min(w,h)/[277,215,249,160,183,212,176,171,216,141,155][active]:Math.min(w/(span*Math.abs(c(A))+455*Math.abs(s(A))),h/((span*Math.abs(s(A))+455*Math.abs(c(A)))*s(E)+130*c(E)+35)))
+ gl.uniform3fv(u('rt'),rt);gl.uniform3fv(u('up'),up);gl.uniform3fv(u('eye'),[s(A)*c(E),s(E),c(A)*c(E)]);gl.uniform2f(u('sc'),2*k/w,2*k/h)
+ gl.uniform1f(u('night'),dark)
+ gl.uniform3f(u('atmosphere'),gold,cloud,A)
+ gl.uniform2f(u('spin'),...fanAngles)
+ const taken=[],boxes=[]
+ const tw=Math.round(Math.min(178,Math.max(112,w*.16),w/2-12)),th=Math.round(tw*.56)+22
+ stage.classList.toggle('focused',active>=0)
+ for(const {el,label,i} of watches){
+ if(!shouldShow(i))continue
+ el.classList.toggle('alert',!!events[i].moving)
+ const door=items.find(d=>d.key===(i?'gate':'lock'))
+ const state=i?status(door):frontState()
+ label.textContent=(i?'Garage':'Entry')+' · '+state.charAt(0).toUpperCase()+state.slice(1)+(i?'':' (lock)')
+ el.title=i?'Garage camera · cover state':'Front door camera · *Open means unlocked, closed means locked'
+ el.setAttribute('aria-label',el.title+' · '+state)
+ const proj=r=>k*((door.x-center[0])*r[0]+(door.z-center[1])*r[1]+(-door.y-center[2])*r[2])
+ const x=w/2+proj(rt),y=h/2-proj(up)
+ const dock=mode===1||active>=0&&active!==door.r||w<540
+ let X=dock?8+i*(tw+8):Math.max(8,Math.min(w-tw-8,x< w/2?x-tw-34:x+34))
+ let Y=dock?8:Math.max(8,Math.min(h-th-8,y-th/2))
+ if(active>=0&&w>540)X=i?w-tw-14:14
+ if(boxes.some(([a,b])=>Math.abs(X-a)<tw+6&&Math.abs(Y-b)<th+6)){
+ X=boxes[0][0]<w/2-tw/2?w-tw-8:8
+ }
+ boxes.push([X,Y])
+ Object.assign(el.style,{left:X+'px',top:Y+'px',width:tw+'px',height:th+'px'})
+ }
+ for(let d of items)if(cinema||idle||!show||mode!==2&&rooms[d.r][2]!==mode||active>=0&&active!==d.r||d.key==='garage'&&shouldShow(1)||d.key==='door'&&shouldShow(0))d.pin.hidden=true
+ for(let f of [0,1]){
+ if(mode!==2&&f!==mode)continue
+ dx=mode===2?f*315:0;gl.uniform3fv(u('center'),[center[0]-dx,center[1],center[2]])
+ let lamps=new Float32Array(44),colors=new Float32Array(33),j=0
+ for(let d of items){
+ if(rooms[d.r][2]!==f)continue
+ let {x,y,z,pin:b}=d,a=get(d)?.attributes||{}
+ if(d.type==='light'&&on(d)){
+ lamps.set([x,-y,(a.brightness??255)/255,d.key.includes('_light')?95:d.r===2?52:58],j*4)
+ colors.set((a.rgb_color||({rgb:[26,245,208],shapes:[147,119,255]}[d.key])||[255,194,112]).map(v=>v/255),j*3);j++}
+ if(!demo&&((d.key==='door'&&shouldShow(0))||(d.key==='garage'&&shouldShow(1))))continue
+ if(cinema||idle||!show||active>=0&&active!==d.r)continue
+ let dot=r=>k*((x+dx-center[0])*r[0]+(z-center[1])*r[1]+(-y-center[2])*r[2])
+ let ox=w/2+dot(rt),oy=h/2-dot(up)
+ if(ox<0||oy<0||ox>w||oy>h){b.hidden=true;continue}
+ let gap=w<700?34:39,X,Y
+ for(let t=0;t<120;t++){
+ X=Math.max(20,Math.min(w-20,ox+Math.sqrt(t)*10*Math.cos(2.4*t)))
+ Y=Math.max(20,Math.min(h-20,oy+Math.sqrt(t)*10*Math.sin(2.4*t)))
+ if(!boxes.some(([a,b])=>X>a-21&&X<a+tw+21&&Y>b-21&&Y<b+th+21)&&!taken.some(([u,v])=>Math.hypot(u-X,v-Y)<gap))break}
+ taken.push([X,Y]);b.hidden=false;b.style.left=X+'px';b.style.top=Y+'px'
+ const classes='pin'+(on(d)?' on':'')+(!available(d)?' missing':'')+(events.some(e=>e.moving&&e.room===d.r)&&['door','garage','gate','lock','shield','patio'].includes(d.key)?' alert':'')
+ if(b.className!==classes)b.className=classes
+ b.style.setProperty('--tint',d.type==='light'?'rgb('+(a.rgb_color||[255,195,125]).join(',')+')':'#85dfd2')
+
+ b.title=d.name+' · '+status(d)+(d.key==='lock'?' · Door '+frontState():'');b.ariaLabel=b.title
+ d.tag.hidden=active<0;d.tag.textContent=d.name+(d.type==='nest'&&a.current_temperature?' · '+a.current_temperature+'°':'')
+ if(d.key.startsWith('arc')&&b.querySelector('svg'))b.querySelector('svg').outerHTML='<b>'+d.key.slice(-1)+'</b>'
+ }
+ gl.uniform4fv(u('lamps[0]'),lamps);gl.uniform3fv(u('colors[0]'),colors)
+ for(let [i,n,start,count] of parts)if(i===f){
+ gl.uniform1f(u('rotor'),n==='Ceiling fan'?1:0)
+ gl.uniform1f(u('glass'),n==='Glazing'?1:0)
+ gl.uniform1f(u('upper'),f)
+ let leaf=n==='Front leaf'||n==='Front deadbolt'
+ let hgt=n.startsWith('Section ')?3.5+7*Number(n.slice(8)):0
+ gl.uniform3f(u('motion'),leaf?doors[0].pos*1.46:0,hgt,doors[1].pos*71)
+ gl.uniform1f(u('stair'),n==='Stair sconce'&&on(items.find(d=>d.key==='stairs'))?1:0)
+ const tv=n==='Shield display'?'shield':n==='Chromecast display'?'cast':null
+ gl.uniform1f(u('tvOn'),tv&&status(device(tv))==='playing'?1:0)
+ gl.drawArrays(gl.TRIANGLES,start,count)
+ }
+ }}
+ const scale=s=>{zoom=Math.min(7,Math.max(.5,zoom*s));draw()}
+ id('plus').onclick=()=>scale(1.2);id('minus').onclick=()=>scale(1/1.2)
+ canvas.onwheel=e=>{e.preventDefault();scale(Math.exp(-e.deltaY*.001))};let pts=new Map()
+canvas.onpointerdown=e=>{canvas.setPointerCapture(e.pointerId);pts.set(e.pointerId,e)}
+canvas.onpointerup=canvas.onpointercancel=e=>pts.delete(e.pointerId)
+canvas.onpointermove=e=>{let o=pts.get(e.pointerId);if(!o)return;pts.set(e.pointerId,e);let dx=e.clientX-o.clientX,dy=e.clientY-o.clientY
+if(pts.size===2){let b=[...pts.values()].find(v=>v!==e),dist=t=>Math.hypot(t.clientX-b.clientX,t.clientY-b.clientY);return scale(dist(e)/Math.max(1,dist(o)))}
+if(e.shiftKey)center=center.map((v,i)=>v+(-rt[i]*dx+up[i]*dy)/k);else{A-=dx*.009;E=Math.max(.02,Math.min(Math.PI/2,E+dy*.008));}draw()}
+
+ this.cv=canvas;this.ob=new ResizeObserver(draw);this.ob.observe(canvas)
+ this.refresh=force=>{
+ if(!demo&&!this.h)return
+ for(let d of items)devices[d.key]=this.cfg?.devices?.[d.key]||d.entity
+ const sig=JSON.stringify([this.h?.connected,state('sun.sun')?.attributes?.elevation,state('@@weather@@')?.last_updated,events.map(e=>[e.person,...e.motion].map(k=>state(k)?.state)),sensor(),frontState(),devices,items.map(d=>[status(d),get(d)?.last_updated])])
+ if(!force&&sig===last)return;last=sig
+ moveDoors()
+ updateSky();activity();syncWatch()
+ if(watches.some(v=>shouldShow(v.i)&&!v.img.hasAttribute("src")&&get(v.d)?.attributes?.entity_picture&&available(v.d)))snapshots()
+ draw()
+ if(current==='all')listDevices()
+ else if(current&&root.activeElement?.tagName!=='INPUT'&&!['camera','bell'].includes(current.type))openDevice(current)
+ }
+ init(innerWidth<650?0:2);this.refresh(true);this.startScene()
+ }
+ disconnectedCallback(){this.ob?.disconnect();this.stopWatch?.();this.stopScene?.()}
+}
+if(!customElements.get('rice-house'))customElements.define('rice-house',RiceHouse)
