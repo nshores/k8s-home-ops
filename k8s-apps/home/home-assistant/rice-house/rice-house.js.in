@@ -162,7 +162,7 @@ rooms.forEach((r,i)=>add(focus,"option",r[1]).value=i)
  }
 let parts=@@parts@@, data=new Float32Array(Uint8Array.from(atob("@@mesh@@"),c=>c.charCodeAt(0)).buffer),canvas=q('canvas'),gl=canvas.getContext('webgl',{antialias:true});if(!gl){id('err').textContent='WebGL unavailable';return}let p=gl.createProgram()
 function shader(t,s){let h=gl.createShader(t);gl.shaderSource(h,s);gl.compileShader(h);if(!gl.getShaderParameter(h,gl.COMPILE_STATUS))throw Error(gl.getShaderInfoLog(h));gl.attachShader(p,h)}
-shader(gl.VERTEX_SHADER,`uniform vec3 motion;uniform vec2 spin;uniform float rotor;varying vec3 surface;attribute vec3 pos,n,col;uniform vec3 center,rt,up,eye;uniform vec2 sc;uniform float lift,shrink;varying vec3 c,vp;
+shader(gl.VERTEX_SHADER,`uniform float plinth;varying vec3 pigment;uniform vec3 motion;uniform vec2 spin;uniform float rotor;varying vec3 surface;attribute vec3 pos,n,col;uniform vec3 center,rt,up,eye;uniform vec2 sc;uniform float lift,shrink;varying vec3 c,vp;
 void main(){vec3 a=pos/.0254;vec3 norm=n;
  if(motion.x>0.){
  float r=motion.x;
@@ -184,28 +184,42 @@ void main(){vec3 a=pos/.0254;vec3 norm=n;
  mat2 turn=mat2(cos(angle),sin(angle),-sin(angle),cos(angle));
  a.xz=turn*(a.xz-hub)+hub;norm.xz=turn*norm.xz;
  }
+ // Reuse the slab footprint underneath the original floor, including stair openings.
+ if(plinth>.5)a.y=a.y*1.7-4.2;
+ pigment=pow(col,vec3(.4545));
  surface=norm;
- vp=a;vec3 v=a-center;gl_Position=vec4(dot(v,rt)*sc.x,dot(v,up)*sc.y,-dot(v,eye)/1600.,1.);float l=.66+.30*max(0.,dot(norm,normalize(vec3(-.35,.83,.45))))+.09*max(0.,dot(norm,normalize(vec3(.63,.36,-.50))));c=pow(col,vec3(.4545))*l;}`)
+ vp=a;vec3 v=a-center;gl_Position=vec4(dot(v,rt)*sc.x,dot(v,up)*sc.y,-dot(v,eye)/1600.,1.);float l=.66+.30*max(0.,dot(norm,normalize(vec3(-.35,.83,.45))))+.09*max(0.,dot(norm,normalize(vec3(.63,.36,-.50))));c=pigment*l;}`)
 shader(gl.FRAGMENT_SHADER,`precision highp float;varying vec3 c,vp;
 varying vec3 surface;uniform vec3 atmosphere;uniform float glass;uniform float upper;
  uniform float stair;uniform float tvOn;uniform float night;uniform vec4 lamps[11];uniform vec3 colors[11];
+@@materials@@
 void main(){
- vec3 light=mix(vec3(.87,.89,.92),vec3(.39,.45,.56),night);
+ if(plinth>.5){
+  float lip=smoothstep(-5.8,-4.4,vp.y);
+  gl_FragColor=vec4(vec3(.095,.115,.14)+lip*vec3(.23,.185,.125),1.);
+  return;
+ }
+ vec3 light=mix(vec3(.98,.971,.95),vec3(.55,.52,.52),night);
  float gold=atmosphere.x;
  light=mix(light,vec3(1.22,.83,.55),gold*.64)*(1.-atmosphere.y*.23);
  float windowBand=exp(-abs(vp.z+39.)*.029)+exp(-abs(vp.z+419.)*.034);
  float slats=smoothstep(.18,.25,fract((vp.x+vp.z*.32+vp.y*.25)/42.));
  light+=windowBand*slats*mix(vec3(.19,.15,.08),vec3(.08,.14,.28),night);
  float floorMask=max(surface.y,0.)*(1.-smoothstep(1.,6.,abs(vp.y)));
- vec2 shadowCenter=upper>.5?vec2(190.,-75.):vec2(55.,-307.);
- float shade=1.-smoothstep(.68,1.17,length((vp.xz-shadowCenter)/(upper>.5?vec2(52.,47.):vec2(45.,102.))));
- light*=1.-.33*shade*floorMask;
- light*=1.-.21*(1.-smoothstep(.0,11.,abs(vp.y)))*(1.-abs(surface.y));
+ vec2 contact=texture2D(atlas,(vec2(vp.x,-vp.z)+vec2(5.,16.))/vec2(256.,512.)).rg;
+ float ao=mix(contact.r,contact.g,upper);
+ float edge=1.-smoothstep(.0,13.,abs(vp.y));
+ float occlusion=1.-.76*ao*floorMask-.24*edge*(1.-abs(surface.y));
+ vec3 normal=normalize(surface);
+ vec3 paint=material(c,normal,floorMask);
+ vec3 bounce=vec3(0.);
  for(int i=0;i<11;i++){
  vec4 l=lamps[i];if(l.z>.001){
  float d=length((l.xy-vp.xz)/l.w);
  float glow=1.-smoothstep(.12,1.18,d);
- light+=l.z*glow*(colors[i]+.13)*(.31+.62*night);
+ vec3 tint=mix(colors[i],colors[i]*vec3(1.18,.9,.68),night*.65);
+ light+=l.z*glow*(tint+.10)*(.31+.69*night);
+ bounce+=tint*l.z*(1.-smoothstep(.12,2.15,d))*.23;
  light+=floorMask*l.z*glow*glow*colors[i]*.26;
  }}
  vec2 uv=vp.x>200.?vec2((vp.z+140.)/64.,(vp.y-31.)/36.):vec2((vp.z+79.8)/41.6,(vp.y-34.3)/23.4);
@@ -213,11 +227,20 @@ void main(){
  sky+=vec3(.6,.53,.27)*(1.-smoothstep(.09,.103,length((uv-vec2(.7,.48))*vec2(1.78,1.))));
  if(uv.y<.27+.14*sin(uv.x*7.)+.05*sin(uv.x*17.))sky=vec3(.18,.28,.42);
  if(uv.y<.15-.08*sin(uv.x*8.))sky=vec3(.055,.13,.22);
- vec3 reflected=mix(vec3(.58,.83,.95),vec3(.19,.39,.65),night)+vec3(.36,.11,0.)*gold;
- float gloss=glass*(.22+.17*sin(.04*vp.x+vp.y*.054+atmosphere.z));
- gl_FragColor=vec4(mix(c*light+gloss*reflected,sky*1.24,tvOn)+stair*vec3(.5,.31,.09),1.);
+ vec3 lit=paint*(light+bounce*(.22+.78*night))*occlusion+sheen(normal);
+ // Retain highlights on light-colored bedding under multiple lamps.
+ vec3 excess=max(lit-.82,vec3(0.));
+ lit=min(lit,vec3(.82))+.18*(1.-exp(-excess/.18));
+ gl_FragColor=vec4(mix(lit,sky*1.24,tvOn)+stair*vec3(.5,.31,.09),1.);
 }`)
-gl.linkProgram(p);gl.useProgram(p);gl.enable(gl.DEPTH_TEST);gl.bindBuffer(gl.ARRAY_BUFFER,gl.createBuffer());gl.bufferData(gl.ARRAY_BUFFER,data,gl.STATIC_DRAW)
+gl.linkProgram(p);
+if(!gl.getProgramParameter(p,gl.LINK_STATUS))throw Error(gl.getProgramInfoLog(p))
+gl.bindTexture(gl.TEXTURE_2D,gl.createTexture())
+const baked=Uint8Array.from(atob("@@atlas@@"),c=>c.charCodeAt(0))
+gl.texImage2D(gl.TEXTURE_2D,0,gl.RGB,256,512,0,gl.RGB,gl.UNSIGNED_BYTE,baked)
+gl.texParameteri(gl.TEXTURE_2D,gl.TEXTURE_MIN_FILTER,gl.LINEAR_MIPMAP_LINEAR)
+gl.generateMipmap(gl.TEXTURE_2D)
+gl.useProgram(p);gl.enable(gl.DEPTH_TEST);gl.bindBuffer(gl.ARRAY_BUFFER,gl.createBuffer());gl.bufferData(gl.ARRAY_BUFFER,data,gl.STATIC_DRAW)
 ;['pos','n','col'].forEach((s,i)=>{let a=gl.getAttribLocation(p,s);gl.enableVertexAttribArray(a);gl.vertexAttribPointer(a,3,gl.FLOAT,false,36,i*12)})
 const uniforms=new Map();let u=s=>{if(!uniforms.has(s))uniforms.set(s,gl.getUniformLocation(p,s));return uniforms.get(s)}
  let mode=2,A,E,zoom,center,rt,up,k,dx
@@ -455,6 +478,10 @@ const uniforms=new Map();let u=s=>{if(!uniforms.has(s))uniforms.set(s,gl.getUnif
  }
  gl.uniform4fv(u('lamps[0]'),lamps);gl.uniform3fv(u('colors[0]'),colors)
  for(let [i,n,start,count] of parts)if(i===f){
+ const finish=n==='Floor finish'||n==='Stairs'?1:
+  ['Comforter','Curtains','Reading chair','Guest room','Living room'].includes(n)||n==='Floor'&&f===1?2:
+  n==='Tile'?3:n==='Kitchen details'||n==='Fixtures'&&f===0?4:0
+ gl.uniform1f(u('finish'),finish)
  gl.uniform1f(u('rotor'),n==='Ceiling fan'?1:0)
  gl.uniform1f(u('glass'),n==='Glazing'?1:0)
  gl.uniform1f(u('upper'),f)
@@ -464,6 +491,11 @@ const uniforms=new Map();let u=s=>{if(!uniforms.has(s))uniforms.set(s,gl.getUnif
  gl.uniform1f(u('stair'),n==='Stair sconce'&&on(items.find(d=>d.key==='stairs'))?1:0)
  const tv=n==='Shield display'?'shield':n==='Chromecast display'?'cast':null
  gl.uniform1f(u('tvOn'),tv&&status(device(tv))==='playing'?1:0)
+ if(n==='Floor'){
+  gl.uniform1f(u('plinth'),1)
+  gl.drawArrays(gl.TRIANGLES,start,count)
+  gl.uniform1f(u('plinth'),0)
+ }
  gl.drawArrays(gl.TRIANGLES,start,count)
  }
  }}

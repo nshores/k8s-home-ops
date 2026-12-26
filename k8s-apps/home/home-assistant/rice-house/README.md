@@ -12,7 +12,7 @@ All build inputs are tracked here. Keep credentials out of this public repositor
 
 ```sh
 python3 build.py
-node --check dist/www/rice/rice-house.js
+node --check dist/www/rice/rice-house-v8.js
 node test.cjs
 ```
 
@@ -31,14 +31,23 @@ and rice-house.yaml.in for the dashboard. The builder substitutes each
 double-at marker once. HTML and CSS are embedded in a JavaScript template
 literal, so escape backticks and literal dollar-brace sequences.
 
-## Release
+## Rendering and rollback
 
-Back up both existing files outside the web root. Copy the contents of dist/
-to the persistent /config volume, preserving relative paths. Compare hashes
-before updating the module version in ../configuration.yaml. After Flux
-syncs the ConfigMap, restart Home Assistant to refresh the subPath mount.
-Reload clients and verify the panel with a signed-in browser. For rollback,
-restore both files and the previous module version.
+The builder bakes contact shadows from the existing mesh into two channels of
+a 256 × 512 texture. The third channel carries grain for materials.glsl.
+The renderer draws each slab again below its original position as a base.
+The baked data lives inside the JS module. No extra network requests are needed.
+
+Publish only dist/www/rice/rice-house-v8.js to /config/www/rice/ for the v8
+upgrade. Build in a clean output directory to avoid copying stale assets.
+Keep the original rice-house.js on the volume. The panel YAML is unchanged.
+
+To roll back, restore the single frontend module URL in ../configuration.yaml
+from /local/rice/rice-house-v8.js to /local/rice/rice-house.js?v=7.
+Reconcile the home Flux kustomization, confirm the ConfigMap matches, restart
+the Home Assistant deployment to refresh its subPath mount and reload clients.
+The original v7 JS SHA-256 is
+`3aeb1129eec6dc343c904a7a454d611ea98964031d34bdd8f465e08e1f93acf5`.
 
 Anyone with network access to Home Assistant can download the bundled model
 and default entity IDs under /local. Camera images require the current session.

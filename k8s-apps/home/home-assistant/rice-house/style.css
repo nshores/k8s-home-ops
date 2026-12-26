@@ -48,3 +48,4 @@ main:focus{outline:none}
 #status{margin-left:7px}
 select option{background:#122330;color:white}
 @container(max-width:540px){#status{margin-left:0}}
+canvas{filter:drop-shadow(0 10px 9px rgba(0,0,0,.58))}
