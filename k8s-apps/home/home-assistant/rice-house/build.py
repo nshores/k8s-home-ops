@@ -1,26 +1,26 @@
-"""Assemble the Rice House UI using trusted, private household inputs."""
+"""Assemble the Rice House UI from the checked-in model and device mappings."""
 import argparse
 import base64
 import json
 import re
 from pathlib import Path
-from zipfile import ZipFile
 
 ROOT = Path(__file__).resolve().parent
 
 
-def build(inputs, output):
-    with ZipFile(inputs) as archive:
-        fields = {
-            key: archive.read(key + ".txt").decode("utf-8")
-            for key in ("mesh", "parts", "rooms", "items", "contact", "weather", "events", "bindings")
-        }
+def build(output):
+    mesh = (ROOT / "model/vertices.bin").read_bytes()
+    parts = json.loads((ROOT / "model/parts.json").read_text())
+    fields = {
+        "mesh": base64.b64encode(mesh).decode("ascii"),
+        "parts": json.dumps(parts),
+        "items": json.dumps(json.loads((ROOT / "devices.json").read_text())),
+    }
     fields["style.css"] = (ROOT / "style.css").read_text()
     fields["layout.html"] = (ROOT / "layout.html").read_text().removesuffix("\n")
 
     # Each WebGL vertex contains position, normal and RGB as nine float32s.
-    size = len(base64.b64decode(fields["mesh"], validate=True))
-    parts = json.loads(fields["parts"])
+    size = len(mesh)
     if not parts or size % 36 or any(
         start < 0 or count <= 0 or (start + count) * 36 > size
         for _, _, start, count in parts
@@ -41,7 +41,6 @@ def build(inputs, output):
 
 if __name__ == "__main__":
     parser = argparse.ArgumentParser(description=__doc__)
-    parser.add_argument("inputs", type=Path)
     parser.add_argument("--output", type=Path, default=ROOT / "dist")
     args = parser.parse_args()
-    build(args.inputs, args.output)
+    build(args.output)

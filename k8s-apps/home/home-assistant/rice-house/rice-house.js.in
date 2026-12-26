@@ -9,7 +9,8 @@ class RiceHouse extends HTMLElement{
 @@layout.html@@
 `
  const q=s=>root.querySelector(s),id=s=>q('#'+s),panel=id('panel'),focus=id('focus'),demo=this.hasAttribute('preview')
- let rooms=[@@rooms@@]
+ let rooms=[
+ ['garage','Garage',0,58,-295],['kitchen','Kitchen',0,185,-302],['living_room','Living room',0,170,-89],['entry','Entry',0,64,-76],['guest_room','Guest room',1,58,-346],['office','Office',1,181,-363],['hall_bath','Hall bath',1,65,-228],['primary_bath','Primary bath',1,209,-206],['bedroom','Bedroom',1,177,-75],['balcony','Balcony',1,42,-28],["upstairs_hall","Upstairs hall",1,145,-205]]
  let sim={},map={},local={},show=true,selected=-1,active=-1,last='',pending=new Set()
  const add=(el,tag,text,click)=>{let b=document.createElement(tag);b.textContent=text;el.append(b);if(click)b.onclick=click;return b}
 rooms.forEach((r,i)=>add(focus,"option",r[1]).value=i)
@@ -28,7 +29,7 @@ rooms.forEach((r,i)=>add(focus,"option",r[1]).value=i)
  let devices={},current=null
  const get=d=>demo?sim[d.key]:this.h?.states[devices[d.key]]
  let gateUntil=0
- const sensor=()=>this.h?.states[this.cfg?.garage_sensor||'@@contact@@']?.state
+ const sensor=()=>this.h?.states[this.cfg?.garage_sensor||'binary_sensor.garage_door_sensor_door']?.state
  const status=d=>{
  if(!demo&&this.h?.connected===false)return 'offline'
  const raw=get(d)?.state||'unavailable'
@@ -251,12 +252,17 @@ const uniforms=new Map();let u=s=>{if(!uniforms.has(s))uniforms.set(s,gl.getUnif
  let tablet=read('tablet','0')==='1',cinema=false,idle=false,lastTouch=Date.now(),returnAt=0
  let lighting='auto',dark=0,gold=0,cloud=0,weather,transition=null
  let fanAngles=[0,0],lastFrame=0,loop,watchKey='',previous={},initialized=false
- const events=[@@events@@]
+ const events=[
+ {room:3,person:'binary_sensor.front_door_person_occupancy',motion:['binary_sensor.front_door_motion'],until:0},
+ {room:0,person:'binary_sensor.garage_person_occupancy',motion:['binary_sensor.garage_motion'],until:0},
+ {room:2,motion:['binary_sensor.living_room_motion_72','binary_sensor.living_room_motion_107','binary_sensor.zone_6_motion_living_room_70']},
+ {room:9,motion:['binary_sensor.back_door_motion','binary_sensor.back_door_person_occupancy']}
+ ]
  for(let i=0;i<84;i++){
  const drop=add(rain,'i','');drop.style.cssText='left:'+Math.random()*100+'%;animation-delay:-'+Math.random()*2+'s;animation-duration:'+(0.8+Math.random()*.65)+'s;opacity:'+(0.2+Math.random()*.65)
  }
  const updateSky=()=>{
- weather=state('@@weather@@')||Object.values(this.h?.states||{}).find(v=>v.entity_id?.startsWith('weather.'))
+ weather=state('weather.ksac_daynight')||Object.values(this.h?.states||{}).find(v=>v.entity_id?.startsWith('weather.'))
  const sun=state('sun.sun'),elevation=sun?.attributes?.elevation
  const hour=new Date().getHours()
  const alt=Number.isFinite(elevation)?elevation:(sun?sun.state==='above_horizon':hour>=7&&hour<19)?30:-20
@@ -474,7 +480,7 @@ if(e.shiftKey)center=center.map((v,i)=>v+(-rt[i]*dx+up[i]*dy)/k);else{A-=dx*.009
  this.refresh=force=>{
  if(!demo&&!this.h)return
  for(let d of items)devices[d.key]=this.cfg?.devices?.[d.key]||d.entity
- const sig=JSON.stringify([this.h?.connected,state('sun.sun')?.attributes?.elevation,state('@@weather@@')?.last_updated,events.map(e=>[e.person,...e.motion].map(k=>state(k)?.state)),sensor(),frontState(),devices,items.map(d=>[status(d),get(d)?.last_updated])])
+ const sig=JSON.stringify([this.h?.connected,state('sun.sun')?.attributes?.elevation,state('weather.ksac_daynight')?.last_updated,events.map(e=>[e.person,...e.motion].map(k=>state(k)?.state)),sensor(),frontState(),devices,items.map(d=>[status(d),get(d)?.last_updated])])
  if(!force&&sig===last)return;last=sig
  moveDoors()
  updateSky();activity();syncWatch()
