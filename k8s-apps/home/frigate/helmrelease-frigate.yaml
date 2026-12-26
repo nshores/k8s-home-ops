@@ -274,6 +274,7 @@ spec:
         traefik.ingress.kubernetes.io/router.entrypoints: websecure
         traefik.ingress.kubernetes.io/router.tls: "true"
         traefik.ingress.kubernetes.io/router.tls.certresolver: letsencrypt
+        traefik.ingress.kubernetes.io/router.middlewares: home-lan-only@kubernetescrd
 
       # -- list of hosts and their paths that ingress controller should repsond to.
       hosts:
