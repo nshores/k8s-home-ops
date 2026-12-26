@@ -1,9 +1,28 @@
+let unpacked
+function readModel(){
+ if(!unpacked){
+  const zip=Uint8Array.from(atob("@@payload@@"),c=>c.charCodeAt(0))
+  const stream=new Blob([zip]).stream().pipeThrough(new DecompressionStream('gzip'))
+  unpacked=new Response(stream).arrayBuffer()
+ }
+ return unpacked
+}
+@@bloom@@
 class RiceHouse extends HTMLElement{
  constructor(){super();this.attachShadow({mode:'open'})}
  setConfig(cfg){this.cfg=cfg;this.refresh?.(true)}
  set hass(h){this.h=h;this.refresh?.()}
  getCardSize(){return 12}
- connectedCallback(){
+ async connectedCallback(){
+ if(this.loading)return
+ this.loading=true
+ try{
+  const bytes=await readModel()
+  if(this.isConnected)this.mount(bytes)
+ }catch(error){this.shadowRoot.textContent='Rice House: '+error.message;console.error(error)}
+ finally{this.loading=false}
+ }
+ mount(bytes){
  if(this.ob){this.ob.observe(this.cv);this.startWatch?.();this.startScene?.();this.refresh?.(true);return}
  const root=this.shadowRoot;root.innerHTML=`<style>@@style.css@@</style>
 @@layout.html@@
@@ -160,9 +179,9 @@ rooms.forEach((r,i)=>add(focus,"option",r[1]).value=i)
  }}
  for(let [room,es] of Object.entries(this.cfg?.extra||{}))if(!demo){add(panel,'h4',room);for(let e of es)add(panel,'button',e,()=>info(e))}
  }
-let parts=@@parts@@, data=new Float32Array(Uint8Array.from(atob("@@mesh@@"),c=>c.charCodeAt(0)).buffer),canvas=q('canvas'),gl=canvas.getContext('webgl',{antialias:true});if(!gl){id('err').textContent='WebGL unavailable';return}let p=gl.createProgram()
+let parts=@@parts@@, data=new Float32Array(bytes,0,@@bytes@@/4),canvas=q('canvas'),gl=canvas.getContext('webgl',{antialias:true});if(!gl){id('err').textContent='WebGL unavailable';return}let p=gl.createProgram()
 function shader(t,s){let h=gl.createShader(t);gl.shaderSource(h,s);gl.compileShader(h);if(!gl.getShaderParameter(h,gl.COMPILE_STATUS))throw Error(gl.getShaderInfoLog(h));gl.attachShader(p,h)}
-shader(gl.VERTEX_SHADER,`uniform float plinth;varying vec3 pigment;uniform vec3 motion;uniform vec2 spin;uniform float rotor;varying vec3 surface;attribute vec3 pos,n,col;uniform vec3 center,rt,up,eye;uniform vec2 sc;uniform float lift,shrink;varying vec3 c,vp;
+shader(gl.VERTEX_SHADER,`attribute vec2 lightUV;varying vec2 lm;uniform float plinth;varying vec3 pigment;uniform vec3 motion;uniform vec2 spin;uniform float rotor;varying vec3 surface;attribute vec3 pos,n,col;uniform vec3 center,rt,up,eye;uniform vec2 sc;uniform float lift,shrink;varying vec3 c,vp;
 void main(){vec3 a=pos/.0254;vec3 norm=n;
  if(motion.x>0.){
  float r=motion.x;
@@ -187,7 +206,7 @@ void main(){vec3 a=pos/.0254;vec3 norm=n;
  // Reuse the slab footprint underneath the original floor, including stair openings.
  if(plinth>.5)a.y=a.y*1.7-4.2;
  pigment=pow(col,vec3(.4545));
- surface=norm;
+ lm=lightUV;surface=norm;
  vp=a;vec3 v=a-center;gl_Position=vec4(dot(v,rt)*sc.x,dot(v,up)*sc.y,-dot(v,eye)/1600.,1.);float l=.66+.30*max(0.,dot(norm,normalize(vec3(-.35,.83,.45))))+.09*max(0.,dot(norm,normalize(vec3(.63,.36,-.50))));c=pigment*l;}`)
 shader(gl.FRAGMENT_SHADER,`precision highp float;varying vec3 c,vp;
 varying vec3 surface;uniform vec3 atmosphere;uniform float glass;uniform float upper;
@@ -199,49 +218,47 @@ void main(){
   gl_FragColor=vec4(vec3(.095,.115,.14)+lip*vec3(.23,.185,.125),1.);
   return;
  }
- vec3 light=mix(vec3(.98,.971,.95),vec3(.55,.52,.52),night);
- float gold=atmosphere.x;
- light=mix(light,vec3(1.22,.83,.55),gold*.64)*(1.-atmosphere.y*.23);
- float windowBand=exp(-abs(vp.z+39.)*.029)+exp(-abs(vp.z+419.)*.034);
- float slats=smoothstep(.18,.25,fract((vp.x+vp.z*.32+vp.y*.25)/42.));
- light+=windowBand*slats*mix(vec3(.19,.15,.08),vec3(.08,.14,.28),night);
- float floorMask=max(surface.y,0.)*(1.-smoothstep(1.,6.,abs(vp.y)));
- vec2 contact=texture2D(atlas,(vec2(vp.x,-vp.z)+vec2(5.,16.))/vec2(256.,512.)).rg;
- float ao=mix(contact.r,contact.g,upper);
- float edge=1.-smoothstep(.0,13.,abs(vp.y));
- float occlusion=1.-.76*ao*floorMask-.24*edge*(1.-abs(surface.y));
- vec3 normal=normalize(surface);
- vec3 paint=material(c,normal,floorMask);
- vec3 bounce=vec3(0.);
- for(int i=0;i<11;i++){
- vec4 l=lamps[i];if(l.z>.001){
- float d=length((l.xy-vp.xz)/l.w);
- float glow=1.-smoothstep(.12,1.18,d);
- vec3 tint=mix(colors[i],colors[i]*vec3(1.18,.9,.68),night*.65);
- light+=l.z*glow*(tint+.10)*(.31+.69*night);
- bounce+=tint*l.z*(1.-smoothstep(.12,2.15,d))*.23;
- light+=floorMask*l.z*glow*glow*colors[i]*.26;
- }}
  vec2 uv=vp.x>200.?vec2((vp.z+140.)/64.,(vp.y-31.)/36.):vec2((vp.z+79.8)/41.6,(vp.y-34.3)/23.4);
  vec3 sky=mix(vec3(.96,.47,.24),vec3(.09,.28,.59),smoothstep(.25,1.,uv.y));
  sky+=vec3(.6,.53,.27)*(1.-smoothstep(.09,.103,length((uv-vec2(.7,.48))*vec2(1.78,1.))));
  if(uv.y<.27+.14*sin(uv.x*7.)+.05*sin(uv.x*17.))sky=vec3(.18,.28,.42);
  if(uv.y<.15-.08*sin(uv.x*8.))sky=vec3(.055,.13,.22);
- vec3 lit=paint*(light+bounce*(.22+.78*night))*occlusion+sheen(normal);
- // Retain highlights on light-colored bedding under multiple lamps.
- vec3 excess=max(lit-.82,vec3(0.));
- lit=min(lit,vec3(.82))+.18*(1.-exp(-excess/.18));
+ vec3 lit=shade();
  gl_FragColor=vec4(mix(lit,sky*1.24,tvOn)+stair*vec3(.5,.31,.09),1.);
 }`)
 gl.linkProgram(p);
 if(!gl.getProgramParameter(p,gl.LINK_STATUS))throw Error(gl.getProgramInfoLog(p))
-gl.bindTexture(gl.TEXTURE_2D,gl.createTexture())
-const baked=Uint8Array.from(atob("@@atlas@@"),c=>c.charCodeAt(0))
-gl.texImage2D(gl.TEXTURE_2D,0,gl.RGB,256,512,0,gl.RGB,gl.UNSIGNED_BYTE,baked)
-gl.texParameteri(gl.TEXTURE_2D,gl.TEXTURE_MIN_FILTER,gl.LINEAR_MIPMAP_LINEAR)
-gl.generateMipmap(gl.TEXTURE_2D)
-gl.useProgram(p);gl.enable(gl.DEPTH_TEST);gl.bindBuffer(gl.ARRAY_BUFFER,gl.createBuffer());gl.bufferData(gl.ARRAY_BUFFER,data,gl.STATIC_DRAW)
-;['pos','n','col'].forEach((s,i)=>{let a=gl.getAttribLocation(p,s);gl.enableVertexAttribArray(a);gl.vertexAttribPointer(a,3,gl.FLOAT,false,36,i*12)})
+gl.useProgram(p);gl.enable(gl.DEPTH_TEST)
+const vertices=gl.createBuffer(),uvBuffer=gl.createBuffer()
+gl.bindBuffer(gl.ARRAY_BUFFER,vertices);gl.bufferData(gl.ARRAY_BUFFER,data,gl.STATIC_DRAW)
+let offset=data.byteLength
+function chunk(n){const view=new Uint8Array(bytes,offset,n);offset+=n;return view}
+gl.bindBuffer(gl.ARRAY_BUFFER,uvBuffer)
+gl.bufferData(gl.ARRAY_BUFFER,chunk(data.byteLength/9),gl.STATIC_DRAW)
+const channels=['pos','n','col','lightUV'].map(name=>gl.getAttribLocation(p,name))
+function bindGeometry(){
+ gl.bindBuffer(gl.ARRAY_BUFFER,vertices)
+ channels.forEach((a,i)=>{
+  if(a<0)return
+  gl.enableVertexAttribArray(a)
+  if(i===3){
+   gl.bindBuffer(gl.ARRAY_BUFFER,uvBuffer)
+   gl.vertexAttribPointer(a,2,gl.UNSIGNED_SHORT,true,4,0)
+  }else gl.vertexAttribPointer(a,3,gl.FLOAT,false,36,i*12)
+ })
+}
+function texture(slot,name,w,h,format){
+ gl.activeTexture(gl.TEXTURE0+slot)
+ gl.bindTexture(gl.TEXTURE_2D,gl.createTexture())
+ gl.texImage2D(gl.TEXTURE_2D,0,format,w,h,0,format,gl.UNSIGNED_BYTE,chunk(w*h*(slot?3:2)))
+ gl.texParameteri(gl.TEXTURE_2D,gl.TEXTURE_MIN_FILTER,slot?gl.LINEAR_MIPMAP_LINEAR:gl.LINEAR)
+ if(slot)gl.generateMipmap(gl.TEXTURE_2D)
+ gl.uniform1i(gl.getUniformLocation(p,name),slot)
+}
+texture(0,'visibility',2048,2048,gl.LUMINANCE_ALPHA)
+texture(1,'surfaces',512,512,gl.RGB)
+texture(2,'studio',512,256,gl.RGB)
+const bloom=bloomPass(gl,p)
 const uniforms=new Map();let u=s=>{if(!uniforms.has(s))uniforms.set(s,gl.getUniformLocation(p,s));return uniforms.get(s)}
  let mode=2,A,E,zoom,center,rt,up,k,dx
  const init=m=>{transition=null;mode=m;active=-1;A=-.2;E=1.07;zoom=1;center=m===2?[278,15,-211]:[121,16,-210];focus.value='';closePanel();draw()}
@@ -414,6 +431,7 @@ const uniforms=new Map();let u=s=>{if(!uniforms.has(s))uniforms.set(s,gl.getUnif
  if(!devices.door)return
  let w=canvas.clientWidth,h=canvas.clientHeight;if(!w||!h)return
  let d=Math.min(tablet?1.35:2,devicePixelRatio);if(canvas.width!==Math.round(w*d)||canvas.height!==Math.round(h*d)){canvas.width=Math.round(w*d);canvas.height=Math.round(h*d)}
+ bindGeometry()
  gl.viewport(0,0,canvas.width,canvas.height);gl.clear(gl.COLOR_BUFFER_BIT|gl.DEPTH_BUFFER_BIT)
  buttons.forEach((b,i)=>b.classList.toggle('sel',mode===i))
  let {sin:s,cos:c}=Math;rt=[c(A),0,-s(A)];up=[-s(A)*s(E),c(E),-c(A)*s(E)]
@@ -478,7 +496,7 @@ const uniforms=new Map();let u=s=>{if(!uniforms.has(s))uniforms.set(s,gl.getUnif
  }
  gl.uniform4fv(u('lamps[0]'),lamps);gl.uniform3fv(u('colors[0]'),colors)
  for(let [i,n,start,count] of parts)if(i===f){
- const finish=n==='Floor finish'||n==='Stairs'?1:
+ const finish=n==='Walls'?5:n.startsWith('Tesla')?6:n==='Floor finish'||n==='Stairs'?1:
   ['Comforter','Curtains','Reading chair','Guest room','Living room'].includes(n)||n==='Floor'&&f===1?2:
   n==='Tile'?3:n==='Kitchen details'||n==='Fixtures'&&f===0?4:0
  gl.uniform1f(u('finish'),finish)
@@ -498,7 +516,9 @@ const uniforms=new Map();let u=s=>{if(!uniforms.has(s))uniforms.set(s,gl.getUnif
  }
  gl.drawArrays(gl.TRIANGLES,start,count)
  }
- }}
+ }
+ bloom(canvas.width,canvas.height)
+ }
  const scale=s=>{zoom=Math.min(7,Math.max(.5,zoom*s));draw()}
  id('plus').onclick=()=>scale(1.2);id('minus').onclick=()=>scale(1/1.2)
  canvas.onwheel=e=>{e.preventDefault();scale(Math.exp(-e.deltaY*.001))};let pts=new Map()
