@@ -5,4 +5,37 @@ views:
     type: panel
     cards:
       - type: custom:rice-house
-@@bindings@@
+        front_door_sensor: ''
+        garage_sensor: binary_sensor.garage_door_sensor_door
+        devices:
+          arc_1: light.wiz_rgbw_tunable_65a288
+          arc_2: light.wiz_rgbw_tunable_65a2d6
+          arc_3: light.wiz_rgbw_tunable_69f4ba
+          corner: light.wiz_rgbw_tunable_3fa36e
+          office_fan: fan.ceiling_fan_office
+          office_light: light.ceiling_fan_office
+          shield: media_player.living_room_shield
+          door: camera.doorbell_main
+          kitchen: media_player.googlehome7126
+          garage: camera.garage_2
+          left: light.beside_lamp_dimmer_1_133
+          right: light.bedside_lamp_dimmer_134
+          master_fan: fan.ceiling_fan_master
+          master_light: light.ceiling_fan_master
+          cast: media_player.master_bedroom_tv
+          nest: climate.living_room_thermostat
+          patio: switch.string_lights_132
+          shapes: light.shapes_82f4
+          lamp: light.wiz_rgbw_tunable_f3b7f5
+          rgb: switch.spare
+          lock: lock.front_door_lock_131
+          gate: cover.garage_door
+          stairs: light.upstairs_stair_light_140
+        extra:
+          Entry:
+          - camera.front_door_2
+          - binary_sensor.front_door_motion
+          - binary_sensor.front_door_person_occupancy
+          Garage:
+          - binary_sensor.garage_motion
+          - binary_sensor.garage_person_occupancy

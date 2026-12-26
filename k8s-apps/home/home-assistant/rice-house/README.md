@@ -7,16 +7,24 @@ Kustomize does not publish this directory.
 
 ## Build
 
-Use Python 3.9+ and a trusted copy of the private input archive. It contains
-JavaScript fragments, the house mesh, room and pin coordinates, entity mappings
-and event sources. Store it with the private backups. Never commit the archive
-or generated files.
+Run these commands in this directory with Python 3.9+ and Node.js.
+All build inputs are tracked here. Keep credentials out of this public repository.
 
 ```sh
-python3 build.py /path/to/RiceHouse-private-inputs.zip
+python3 build.py
 node --check dist/www/rice/rice-house.js
 node test.cjs
 ```
+
+- `model/vertices.bin` contains little-endian float32 positions, normals and RGB
+  triples, 36 bytes per vertex. Each row of `model/parts.json` gives the floor,
+  part name, first vertex and vertex count.
+- `devices.json` lists the key, label, room index, x/y/z coordinates, type
+  and fallback entity ID for each pin. The dashboard's devices map overrides
+  these defaults. Keep both in sync when renaming entities.
+- Room centers, activity triggers, weather and garage contact defaults live
+  in `rice-house.js.in`. Dashboard overrides and extra entities live in
+  `rice-house.yaml.in`.
 
 Edit layout.html and style.css for presentation, rice-house.js.in for behavior
 and rice-house.yaml.in for the dashboard. The builder substitutes each
