@@ -1,0 +1,6 @@
+dist/
+*.zip
+*.glb
+rice-house.yaml
+www/
+__pycache__/
