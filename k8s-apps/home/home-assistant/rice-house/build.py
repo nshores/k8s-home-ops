@@ -1,5 +1,6 @@
 """Assemble the Rice House UI from the checked-in model and device mappings."""
 import argparse
+import shading
 import base64
 import json
 import re
@@ -27,6 +28,9 @@ def build(output):
     ):
         raise ValueError("Mesh and draw ranges do not match")
 
+    fields["atlas"] = base64.b64encode(shading.bake(mesh, parts)).decode("ascii")
+    fields["materials"] = (ROOT / "materials.glsl").read_text()
+
     def render(name):
         source = (ROOT / name).read_text()
         return re.sub(r"@@([\w.]+)@@", lambda m: fields[m[1]], source)
@@ -35,7 +39,7 @@ def build(output):
     dashboard = render("rice-house.yaml.in").rstrip() + "\n"
     assets = output / "www" / "rice"
     assets.mkdir(parents=True, exist_ok=True)
-    (assets / "rice-house.js").write_text(script)
+    (assets / "rice-house-v8.js").write_text(script)
     (output / "rice-house.yaml").write_text(dashboard)
 
 
