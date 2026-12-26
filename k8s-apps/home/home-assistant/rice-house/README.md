@@ -12,7 +12,7 @@ All build inputs are tracked here. Keep credentials out of this public repositor
 
 ```sh
 python3 build.py
-node --check dist/www/rice/rice-house-v8.js
+node --check dist/www/rice/rice-house-v9.js
 node test.cjs
 ```
 
@@ -33,21 +33,22 @@ literal, so escape backticks and literal dollar-brace sequences.
 
 ## Rendering and rollback
 
-The builder bakes contact shadows from the existing mesh into two channels of
-a 256 × 512 texture. The third channel carries grain for materials.glsl.
-The renderer draws each slab again below its original position as a base.
-The baked data lives inside the JS module. No extra network requests are needed.
+The v9 module embeds the mesh, lighting and surface maps. It requires WebGL
+and gzip DecompressionStream. To regenerate maps/ao.bin and maps/uv.bin
+after geometry changes, compile bake.cpp as described in its header and run
+./bake here. The remaining maps use CC0 assets from Poly Haven:
+https://polyhaven.com/a/wood_table_001, https://polyhaven.com/a/fabric_pattern_07,
+https://polyhaven.com/a/marble_01 and https://polyhaven.com/a/lebombo.
 
-Publish only dist/www/rice/rice-house-v8.js to /config/www/rice/ for the v8
-upgrade. Build in a clean output directory to avoid copying stale assets.
-Keep the original rice-house.js on the volume. The panel YAML is unchanged.
+Publish only dist/www/rice/rice-house-v9.js to /config/www/rice/.
+Keep v8 on the volume. The panel YAML is unchanged.
 
-To roll back, restore the single frontend module URL in ../configuration.yaml
-from /local/rice/rice-house-v8.js to /local/rice/rice-house.js?v=7.
+To roll back, restore the frontend URL in ../configuration.yaml
+from /local/rice/rice-house-v9.js to /local/rice/rice-house-v8.js.
 Reconcile the home Flux kustomization, confirm the ConfigMap matches, restart
 the Home Assistant deployment to refresh its subPath mount and reload clients.
-The original v7 JS SHA-256 is
-`3aeb1129eec6dc343c904a7a454d611ea98964031d34bdd8f465e08e1f93acf5`.
+The v8 JS SHA-256 is
+`b43c3b0470b8b5dc7b2f89cc69d472962a600041dad2ea6e4c3e8fbb9b12ea43`.
 
 Anyone with network access to Home Assistant can download the bundled model
 and default entity IDs under /local. Camera images require the current session.

@@ -38,7 +38,7 @@ scene: !include scenes.yaml
 # Enables the frontend
 frontend:
   extra_module_url:
-    - /local/rice/rice-house-v8.js
+    - /local/rice/rice-house-v9.js
   themes: !include_dir_merge_named themes
 
 # The dashboard and bundled model live on the persistent config volume.
