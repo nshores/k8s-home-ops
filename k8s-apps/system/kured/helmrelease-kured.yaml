@@ -23,13 +23,13 @@ spec:
       # unattended-upgrades on each node writes /var/run/reboot-required when a
       # reboot is needed. kured reboots one node at a time (it holds a
       # cluster-wide lock), so the 3-member etcd keeps quorum.
-      # Only reboot on Sunday nights. The window ends before midnight because
-      # rebootDays is matched against the current day. Checking every 15m gives
-      # each node several chances at the lock before the window closes.
+      # Only reboot once a week, overnight Sunday into Monday. rebootDays is
+      # matched against the current day, so 2:00-5:00 falls on Monday. Checking
+      # every 15m gives each node several chances at the lock in the window.
       period: 15m
-      rebootDays: [su]
-      startTime: "21:00"
-      endTime: "23:59"
+      rebootDays: [mo]
+      startTime: "2:00"
+      endTime: "5:00"
       timeZone: America/Los_Angeles
       # Longhorn's node-drain-policy (block-if-contains-last-replica) can hold a
       # drain; give up after 30m instead of leaving the node cordoned forever.
