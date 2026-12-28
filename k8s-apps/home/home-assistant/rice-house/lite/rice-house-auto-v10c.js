@@ -6,4 +6,4 @@ function detectFire(){
  try{model=window.fully?.getDeviceModel?.()||model}catch{}
  return fireProfile(navigator.userAgent,model)
 }
-await import(new URL(detectFire() ? './rice-house-v10-lite.js' : './rice-house-v9.js', import.meta.url).href)
+await import(new URL(detectFire() ? './rice-house-v10c-lite.js' : './rice-house-v9.js', import.meta.url).href)

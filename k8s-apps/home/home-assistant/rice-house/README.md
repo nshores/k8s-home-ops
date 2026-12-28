@@ -58,10 +58,12 @@ before relying on it. Garage actions require a matching contact reading.
 ## Fire tablets (v10 Lite)
 
 From lite/ run `python3 build.py && node testlite.cjs`. The packed mesh includes
-baked shading. Copy dist/rice-house-v10-lite.js and rice-house-auto-v10.js to
+baked shading. Copy dist/rice-house-v10c-lite.js and rice-house-auto-v10c.js to
 /config/www/rice/ alongside the existing rice-house-v9.js. Only register
-rice-house-auto-v10.js in extra_module_url. Fire tablets use Lite and other
+rice-house-auto-v10c.js in extra_module_url. Fire tablets use Lite and other
 clients import v9. Lite hides pins and reduces resolution during motion.
 
-For rollback, revert the configuration.yaml URL to /local/rice/rice-house-v9.js,
+Cinema rotates once every two minutes at up to 20 FPS unless reduced motion is enabled. Tap to exit.
+
+For rollback, revert the configuration.yaml URL to /local/rice/rice-house-auto-v10.js,
 reconcile home, verify the ConfigMap and restart HA as above. Reload clients.

@@ -349,7 +349,7 @@ const uniforms=new Map();let u=s=>{if(!uniforms.has(s))uniforms.set(s,gl.getUnif
  let cameraMode=read('liteCameras','auto')
  let tablet=read('tablet','0')==='1',cinema=false,idle=false,lastTouch=Date.now(),returnAt=0
  let lighting='auto',dark=0,gold=0,cloud=0,weather,transition=null
- let fanAngles=[0,0],lastFrame=0,loop,watchKey='',previous={},initialized=false
+ let fanAngles=[0,0],cinemaFrame=null,loop,watchKey='',previous={},initialized=false
  const events=[
  {room:3,person:'binary_sensor.front_door_person_occupancy',motion:['binary_sensor.front_door_motion'],until:0},
  {room:0,person:'binary_sensor.garage_person_occupancy',motion:['binary_sensor.garage_motion'],until:0},
@@ -461,13 +461,13 @@ const uniforms=new Map();let u=s=>{if(!uniforms.has(s))uniforms.set(s,gl.getUnif
  main.addEventListener('wheel',wake,{capture:true,passive:true})
  main.addEventListener('keydown',wake,true)
  main.addEventListener('focusin',()=>{if(idle)wake()})
- id('cinema').onclick=()=>{closePanel();cinema=true;main.classList.add('cinema');main.focus({preventScroll:true});syncWatch();draw()}
+ id('cinema').onclick=()=>{closePanel();transition=null;cinemaFrame=null;cinema=true;main.classList.add('cinema');main.focus({preventScroll:true});syncWatch();draw()}
  id('tablet').setAttribute('aria-pressed',String(tablet))
  id('tablet').onclick=()=>{tablet=!tablet;save('tablet',tablet?'1':'0');id('tablet').setAttribute('aria-pressed',String(tablet));lastTouch=tablet?Date.now()-60000:Date.now()}
  id('day').onclick=()=>{lighting=({auto:'day',day:'night',night:'auto'})[lighting];id('day').textContent='Light: '+lighting;updateSky();draw()}
  const tick=()=>{
  if(!this.isConnected||document.hidden||!devices.door)return
- const now=performance.now(),dt=Math.min(.12,(now-lastFrame)/1000);lastFrame=now
+ const now=performance.now()
  let redraw=false
  if(false&&tablet&&!idle&&!cinema&&!current&&!pts.size&&Date.now()-lastTouch>=60000){
  idle=true;main.classList.add('idle');init(2);E=.88;redraw=true
@@ -477,19 +477,31 @@ const uniforms=new Map();let u=s=>{if(!uniforms.has(s))uniforms.set(s,gl.getUnif
   const old=watchKey;if(cameraMode==='auto'&&watchKey.includes('1'))syncWatch()
  if(redraw||old!==watchKey)draw()
  }
- const visible=()=>{lastFrame=performance.now();updateSky();if(!document.hidden){tick();draw()}}
+ const visible=()=>{cinemaFrame=null;updateSky();if(!document.hidden){tick();draw()}}
  this.startScene=()=>{clearInterval(loop);loop=setInterval(tick,42);document.addEventListener('visibilitychange',visible)}
- this.stopScene=()=>{clearInterval(loop);document.removeEventListener('visibilitychange',visible)}
+ this.stopScene=()=>{cinemaFrame=null;clearInterval(loop);document.removeEventListener('visibilitychange',visible)}
  let queued=false,fast=false,settle
  const owner=this
- function draw(){if(queued)return;queued=true;requestAnimationFrame(()=>{queued=false;if(owner.isConnected&&!document.hidden)renderFrame()})}
+ function draw(){if(queued)return;queued=true;requestAnimationFrame(()=>{queued=false;if(owner.isConnected&&!document.hidden)paint(performance.now())})}
+ function paint(now){
+ if(cinema&&!reduced.matches&&!pts.size){
+   if(cinemaFrame!==null){
+     const elapsed=now-cinemaFrame
+     if(elapsed<50){draw();return}
+     A+=elapsed*2*Math.PI/120000
+   }
+   cinemaFrame=now
+   draw()
+ }else cinemaFrame=null
+ renderFrame()
+ }
  function moving(){
   fast=true;clearTimeout(settle);settle=setTimeout(()=>{fast=false;draw()},185)
  }
  function renderFrame(){
  if(!devices.door)return
  let w=canvas.clientWidth,h=canvas.clientHeight;if(!w||!h)return
- let d=Math.min(devicePixelRatio,fast||transition ? .52:1.15,Math.sqrt((fast||transition?140000:640000)/(w*h)));if(canvas.width!==Math.round(w*d)||canvas.height!==Math.round(h*d)){canvas.width=Math.round(w*d);canvas.height=Math.round(h*d)}
+ let d=Math.min(devicePixelRatio,fast||transition ? .52:cinema ? .85:1.15,Math.sqrt((fast||transition?140000:cinema?320000:640000)/(w*h)));if(canvas.width!==Math.round(w*d)||canvas.height!==Math.round(h*d)){canvas.width=Math.round(w*d);canvas.height=Math.round(h*d)}
 
  gl.viewport(0,0,canvas.width,canvas.height);gl.clear(gl.COLOR_BUFFER_BIT|gl.DEPTH_BUFFER_BIT)
  buttons.forEach((b,i)=>b.classList.toggle('sel',mode===i))
