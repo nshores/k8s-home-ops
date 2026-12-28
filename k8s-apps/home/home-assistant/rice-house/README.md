@@ -54,3 +54,14 @@ Anyone with network access to Home Assistant can download the bundled model
 and default entity IDs under /local. Camera images require the current session.
 The entry graphic infers position from lock state. Check the physical door
 before relying on it. Garage actions require a matching contact reading.
+
+## Fire tablets (v10 Lite)
+
+From lite/ run `python3 build.py && node testlite.cjs`. The packed mesh includes
+baked shading. Copy dist/rice-house-v10-lite.js and rice-house-auto-v10.js to
+/config/www/rice/ alongside the existing rice-house-v9.js. Only register
+rice-house-auto-v10.js in extra_module_url. Fire tablets use Lite and other
+clients import v9. Lite hides pins and reduces resolution during motion.
+
+For rollback, revert the configuration.yaml URL to /local/rice/rice-house-v9.js,
+reconcile home, verify the ConfigMap and restart HA as above. Reload clients.
